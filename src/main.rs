@@ -1,6 +1,7 @@
 #![no_std]
 #![no_main]
 
+use embassy_futures::block_on;
 use esp_backtrace as _;
 use esp_hal::{
     analog::adc::{Adc, AdcConfig, Attenuation},
@@ -9,9 +10,22 @@ use esp_hal::{
     time::{Duration, Instant},
     timer::timg::TimerGroup,
 };
+use esp_radio::wifi::{AuthenticationMethodConfig, Config, WifiController, sta::StationConfig};
 
 const WIFI_SSID: &str = "wifi-test1";
 const WIFI_PASSWORD: &str = "contra97";
+
+/// Build the station (client) configuration from the SSID / password constants.
+/// Returns None if the SSID or password is too long / invalid.
+fn station_config() -> Option<Config> {
+    Some(Config::Station(
+        StationConfig::default()
+            .with_ssid(WIFI_SSID.try_into().ok()?)
+            .with_authentication(AuthenticationMethodConfig::Wpa2Personal(
+                WIFI_PASSWORD.try_into().ok()?,
+            )),
+    ))
+}
 
 #[main]
 fn main() -> ! {
@@ -37,16 +51,35 @@ fn main() -> ! {
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
 
-    // Initialize the Wi-Fi controller here.
-    let controller = esp_radio::wifi::WifiController::new(peripherals.WIFI, Default::default());
-
-    match controller {
-        Ok(_controller) => {
+    // Create the Wi-Fi controller. It must stay alive for as long as you want
+    // Wi-Fi running: dropping it deinitializes Wi-Fi.
+    let mut wifi_controller = match WifiController::new(peripherals.WIFI, Default::default()) {
+        Ok(c) => {
             esp_println::println!("Wi-Fi controller initialized");
+            c
         }
-        Err(_) => {
-            esp_println::println!("Wi-Fi initialization failed");
+        Err(e) => {
+            esp_println::println!("Wi-Fi initialization failed: {:?}", e);
+            loop {}
         }
+    };
+
+    // Configure station mode (this also starts the controller).
+    match station_config() {
+        Some(cfg) => {
+            if let Err(e) = wifi_controller.set_config(&cfg) {
+                esp_println::println!("Failed to set Wi-Fi config: {:?}", e);
+            } else {
+                // connect_async is the only connect method in this esp-radio version,
+                // so block on it from our synchronous main.
+                esp_println::println!("Connecting to '{}'...", WIFI_SSID);
+                match block_on(wifi_controller.connect_async()) {
+                    Ok(_) => esp_println::println!("Wi-Fi connected!"),
+                    Err(e) => esp_println::println!("Failed to connect to Wi-Fi: {:?}", e),
+                }
+            }
+        }
+        None => esp_println::println!("Invalid Wi-Fi SSID or password"),
     }
 
     loop {
