@@ -5,15 +5,20 @@ use esp_backtrace as _;
 use esp_hal::{
     analog::adc::{Adc, AdcConfig, Attenuation},
     gpio::{Input, InputConfig, Level, Output, OutputConfig},
-    main,
+    main, ram,
     time::{Duration, Instant},
+    timer::timg::TimerGroup,
 };
+
+const WIFI_SSID: &str = "wifi-test1";
+const WIFI_PASSWORD: &str = "contra97";
 
 #[main]
 fn main() -> ! {
     esp_bootloader_esp_idf::esp_app_desc!();
 
     let peripherals = esp_hal::init(esp_hal::Config::default());
+    esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
 
     // Blue LED on GPIO4 as on/off indicator
     let mut led = Output::new(peripherals.GPIO4, Level::Low, OutputConfig::default());
@@ -27,6 +32,22 @@ fn main() -> ! {
     let mut adc_config = AdcConfig::new();
     let mut pr_pin = adc_config.enable_pin(peripherals.GPIO34, Attenuation::_11dB);
     let mut pr_adc = Adc::new(peripherals.ADC1, adc_config);
+
+    // Start RTOS scheduler before initializing Wi-Fi.
+    let timg0 = TimerGroup::new(peripherals.TIMG0);
+    esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
+
+    // Initialize the Wi-Fi controller here.
+    let controller = esp_radio::wifi::WifiController::new(peripherals.WIFI, Default::default());
+
+    match controller {
+        Ok(_controller) => {
+            esp_println::println!("Wi-Fi controller initialized");
+        }
+        Err(_) => {
+            esp_println::println!("Wi-Fi initialization failed");
+        }
+    }
 
     loop {
         // Send 10µs pulse to TRIG pin
