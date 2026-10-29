@@ -9,25 +9,26 @@ test = false
 bench = false
 
 [dependencies]
-esp-bootloader-esp-idf = "0.1.0"
-esp-hal = { version = "1.0.0-beta.1", features = ["esp32", "unstable"] }
+esp-bootloader-esp-idf = {version = "0.6", features = ["esp32"]}
+esp-hal = { version = "1.2.2", features = ["esp32", "unstable"] }
 critical-section = "1.2.0"
-esp-println = { version = "0.14.0", features = [
+esp-println = { version = "0.18", features = [
     "auto",
 ], default-features = false }
-esp-backtrace = { version = "0.16.0", features = [
+esp-backtrace = { version = "0.20", features = [
     "esp32",
     "panic-handler",
-    "exception-handler",
+    # "exception-handler",
     "println",
 ] }
-embassy-executor = { version = "0.7.0", features = ["task-arena-size-256"] }
-embassy-time = "0.4.0"
-esp-hal-embassy = { version = "0.8.1", features = ["esp32"] }
+# embassy-executor = { version = "0.10", features = ["task-arena-size-256"] }
+embassy-executor = { version = "0.10" }
+embassy-time = "0.5"
 static_cell = { version = "2.1.0", features = ["nightly"] }
 embedded-hal = "1.0.0"
 embassy-futures = "0.1.1"
-embassy-sync = "0.7.0"
+embassy-sync = "0.8"
 xtensa-lx = "0.13.0"
 dht-sensor = "0.3.0"
+esp-rtos = {version = "0.4.0", features = ["esp32"]}
 
