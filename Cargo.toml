@@ -28,6 +28,8 @@ embassy-futures = "0.1.1"
 embassy-sync = "0.8"
 xtensa-lx = "0.13.0"
 dht-sensor = "0.3.0"
-esp-rtos = {version = "0.4.0", features = ["esp32", "esp-radio", "esp-alloc"]}
+esp-rtos = {version = "0.4.0", features = ["esp32", "esp-radio", "esp-alloc", "embassy"]}
 esp-radio = {version = "1.0.0-beta.1", features = ["esp32", "wifi", "esp-alloc"]}
 esp-alloc = { version = "0.11.0", features = ["esp32"] }
+embassy-net = {version = "0.9.1", features = ["tcp", "dhcpv4", "medium-ethernet"]}
+rust-mqtt = "0.6.0"
