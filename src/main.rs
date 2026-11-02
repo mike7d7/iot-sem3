@@ -3,7 +3,6 @@
 
 extern crate alloc;
 
-use alloc::format;
 use embassy_executor::Spawner;
 use embassy_net::{Ipv4Address, Runner, Stack, StackResources, tcp::TcpSocket};
 use embassy_time::Timer;
@@ -88,6 +87,28 @@ async fn net_task(mut runner: Runner<'static, Interface>) {
     runner.run().await
 }
 
+// Encode {"distance_cm": f32, "pressure": u16} as MessagePack (30 bytes).
+fn encode_sensor_msgpack(distance_cm: f32, pressure: u16) -> [u8; 30] {
+    let mut buf = [0u8; 30];
+    let mut i = 0;
+    let mut put = |bytes: &[u8]| {
+        buf[i..i + bytes.len()].copy_from_slice(bytes);
+        i += bytes.len();
+    };
+
+    put(&[0x82]);
+    put(&[0xA0 | 11]);
+    put(b"distance_cm");
+    put(&[0xCA]);
+    put(&distance_cm.to_be_bytes());
+    put(&[0xA0 | 8]);
+    put(b"pressure");
+    put(&[0xCD]);
+    put(&pressure.to_be_bytes());
+
+    buf
+}
+
 /// One MQTT connection: TCP connect -> MQTT CONNECT -> publish sensor readings
 /// once per second. Returns when anything fails so the caller can retry.
 async fn mqtt_session(stack: Stack<'static>, read_sensors: &mut impl FnMut() -> (f32, u16)) {
@@ -126,20 +147,23 @@ async fn mqtt_session(stack: Stack<'static>, read_sensors: &mut impl FnMut() -> 
 
     loop {
         let (distance_cm, pr_value) = read_sensors();
-        let payload = format!(
-            "{{\"distance_cm\":{:.2},\"pressure\":{}}}",
-            distance_cm, pr_value
-        );
+        let payload = encode_sensor_msgpack(distance_cm, pr_value);
 
         // QoS 0 (at most once) is the default publication option.
         match client
             .publish(
                 &PublicationOptions::new(topic_reference.as_borrowed()),
-                payload.as_str().into(),
+                payload.as_slice().into(),
             )
             .await
         {
-            Ok(_) => esp_println::println!("Published to {}: {}", MQTT_TOPIC, payload),
+            Ok(_) => esp_println::println!(
+                "Published {} bytes to {}: {:.2} cm, pressure {}",
+                payload.len(),
+                MQTT_TOPIC,
+                distance_cm,
+                pr_value
+            ),
             Err(e) => {
                 esp_println::println!("MQTT publish failed: {:?}", e);
                 let _ = client.abort().await;
