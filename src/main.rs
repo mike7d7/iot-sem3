@@ -7,6 +7,7 @@ use embassy_executor::Spawner;
 use embassy_net::StackResources;
 use embassy_time::Timer;
 use esp_backtrace as _;
+use esp_hal::rtc_cntl::Rtc;
 use esp_hal::{
     analog::adc::{Adc, AdcConfig, Attenuation},
     gpio::{Input, InputConfig, Level, Output, OutputConfig},
@@ -17,6 +18,7 @@ use esp_hal::{
 };
 use esp_radio::wifi::{Interface, WifiController};
 
+mod clock;
 mod internet;
 
 /// Allocate a `'static` value (used for the network stack resources).
@@ -31,6 +33,7 @@ macro_rules! mk_static {
 #[allow(unused_imports)]
 use core::str::FromStr;
 
+use crate::clock::sntp_unix_time;
 use crate::internet::{connection_task, mqtt_session, net_task, station_config};
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -40,6 +43,8 @@ async fn main(spawner: Spawner) -> ! {
     let peripherals = esp_hal::init(esp_hal::Config::default());
     esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
     esp_alloc::heap_allocator!(size: 36 * 1024);
+
+    let rtc = Rtc::new(peripherals.RTC_TIMER);
 
     // Green LED on GPIO4 as on/off indicator
     let mut is_on_led = Output::new(peripherals.GPIO4, Level::Low, OutputConfig::default());
@@ -127,6 +132,23 @@ async fn main(spawner: Spawner) -> ! {
         (distance_cm, pr_value)
     };
 
+    // RTC time sync with NTP.
+    stack.wait_link_up().await;
+    stack.wait_config_up().await;
+    loop {
+        match sntp_unix_time(stack).await {
+            Some(unix_secs) => {
+                rtc.set_current_time_us(unix_secs * 1_000_000);
+                esp_println::println!("RTC synced, unix time {}", unix_secs);
+                break;
+            }
+            None => {
+                esp_println::println!("SNTP failed, retrying in 5 s");
+                Timer::after_secs(5).await;
+            }
+        }
+    }
+
     loop {
         // Wait for Wi-Fi + DHCP, then run one MQTT session.
         stack.wait_link_up().await;
@@ -135,7 +157,7 @@ async fn main(spawner: Spawner) -> ! {
             esp_println::println!("Got IP: {}", cfg.address);
         }
 
-        mqtt_session(stack, &mut read_sensors).await;
+        mqtt_session(stack, &rtc, &mut read_sensors).await;
 
         esp_println::println!("MQTT session ended, retrying in 5 s");
         Timer::after_secs(5).await;

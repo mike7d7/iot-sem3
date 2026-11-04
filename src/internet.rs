@@ -1,6 +1,6 @@
 use embassy_net::{Ipv4Address, Runner, Stack, tcp::TcpSocket};
 use embassy_time::Timer;
-use esp_hal::gpio::Output;
+use esp_hal::{gpio::Output, rtc_cntl::Rtc};
 use esp_radio::wifi::{
     AuthenticationMethodConfig, Config, Interface, WifiController, sta::StationConfig,
 };
@@ -19,7 +19,7 @@ const WIFI_PASSWORD: &str = "contra97";
 // Your MQTT broker (plain TCP, no TLS).
 const MQTT_BROKER_IP: Ipv4Address = Ipv4Address::new(10, 226, 146, 129);
 const MQTT_BROKER_PORT: u16 = 1883;
-const MQTT_CLIENT_ID: &str = "esp32-sensors";
+const MQTT_CLIENT_ID: &str = "client-1";
 const MQTT_TOPIC: &str = "esp32/sensors";
 
 /// Build the station (client) configuration from the SSID / password constants.
@@ -64,15 +64,19 @@ pub async fn net_task(mut runner: Runner<'static, Interface>) {
 }
 
 // Encode {"distance_cm": f32, "pressure": u16} as MessagePack (30 bytes).
-fn encode_sensor_msgpack(distance_cm: f32, pressure: u16) -> [u8; 30] {
-    let mut buf = [0u8; 30];
+fn encode_sensor_msgpack(timestamp: u32, distance_cm: f32, pressure: u16) -> [u8; 45] {
+    let mut buf = [0u8; 45];
     let mut i = 0;
     let mut put = |bytes: &[u8]| {
         buf[i..i + bytes.len()].copy_from_slice(bytes);
         i += bytes.len();
     };
 
-    put(&[0x82]);
+    put(&[0x83]);
+    put(&[0xA0 | 9]);
+    put(b"timestamp");
+    put(&[0xCE]); // uint 32
+    put(&timestamp.to_be_bytes());
     put(&[0xA0 | 11]);
     put(b"distance_cm");
     put(&[0xCA]);
@@ -87,7 +91,11 @@ fn encode_sensor_msgpack(distance_cm: f32, pressure: u16) -> [u8; 30] {
 
 /// One MQTT connection: TCP connect -> MQTT CONNECT -> publish sensor readings
 /// once per second. Returns when anything fails so the caller can retry.
-pub async fn mqtt_session(stack: Stack<'static>, read_sensors: &mut impl FnMut() -> (f32, u16)) {
+pub async fn mqtt_session(
+    stack: Stack<'static>,
+    rtc: &Rtc<'_>,
+    read_sensors: &mut impl FnMut() -> (f32, u16),
+) {
     let mut rx_buffer = [0u8; 1024];
     let mut tx_buffer = [0u8; 1024];
     let mut socket = TcpSocket::new(stack, &mut rx_buffer, &mut tx_buffer);
@@ -123,7 +131,8 @@ pub async fn mqtt_session(stack: Stack<'static>, read_sensors: &mut impl FnMut()
 
     loop {
         let (distance_cm, pr_value) = read_sensors();
-        let payload = encode_sensor_msgpack(distance_cm, pr_value);
+        let timestamp = (rtc.current_time_us() / 1_000_000) as u32;
+        let payload = encode_sensor_msgpack(timestamp, distance_cm, pr_value);
 
         // QoS 0 (at most once) is the default publication option.
         match client
