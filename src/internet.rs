@@ -95,6 +95,7 @@ pub async fn mqtt_session(
     stack: Stack<'static>,
     rtc: &Rtc<'_>,
     read_sensors: &mut impl FnMut() -> (f32, u16),
+    db_led: &mut Output<'static>,
 ) {
     let mut rx_buffer = [0u8; 1024];
     let mut tx_buffer = [0u8; 1024];
@@ -125,6 +126,7 @@ pub async fn mqtt_session(
         return;
     }
     esp_println::println!("MQTT connected");
+    db_led.set_high();
 
     let topic = TopicName::new(MqttString::from_str(MQTT_TOPIC).unwrap()).unwrap();
     let topic_reference = TopicReference::Name(topic.clone());

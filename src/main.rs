@@ -53,6 +53,9 @@ async fn main(spawner: Spawner) -> ! {
     // Blue LED on GPIO16 as wifi connection indicator
     let wifi_led = Output::new(peripherals.GPIO16, Level::Low, OutputConfig::default());
 
+    // Yellow LED on GPIO17 as db connection indicator
+    let mut db_led = Output::new(peripherals.GPIO17, Level::Low, OutputConfig::default());
+
     // Ultrasound sensor setup
     let mut trig = Output::new(peripherals.GPIO32, Level::Low, OutputConfig::default());
     let echo = Input::new(peripherals.GPIO33, InputConfig::default());
@@ -157,9 +160,10 @@ async fn main(spawner: Spawner) -> ! {
             esp_println::println!("Got IP: {}", cfg.address);
         }
 
-        mqtt_session(stack, &rtc, &mut read_sensors).await;
+        mqtt_session(stack, &rtc, &mut read_sensors, &mut db_led).await;
 
         esp_println::println!("MQTT session ended, retrying in 5 s");
+        db_led.set_low();
         Timer::after_secs(5).await;
     }
 }
