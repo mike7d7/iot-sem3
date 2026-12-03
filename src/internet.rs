@@ -158,6 +158,6 @@ pub async fn mqtt_session(
             }
         }
 
-        Timer::after_secs(5).await;
+        Timer::after_secs(20).await;
     }
 }
